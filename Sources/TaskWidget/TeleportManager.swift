@@ -334,7 +334,8 @@ final class TeleportManager: ObservableObject {
     /// 실패해도 포기하지 않고 간격을 늘려(최대 5분) 계속 시도한다.
     private func watchdog() async {
         // 로그인이 너무 오래 걸리면(잠자기 등으로 멈춘 경우) 중단시킨다. 실패로 처리되어 백오프 후 다시 시도한다.
-        if loginTask != nil, let s = loginStarted, Date().timeIntervalSince(s) > Self.loginStuckSeconds {
+        // tsh 자동 업데이트를 받는 중이면 마지막 진행 출력부터 잰다.
+        if loginTask != nil, let s = loginCancel?.lastProgress ?? loginStarted, Date().timeIntervalSince(s) > Self.loginStuckSeconds {
             DiagLog.append("teleport watchdog: login stuck \(Int(Date().timeIntervalSince(s)))s, cancel")
             loginCancel?.cancel()
             return

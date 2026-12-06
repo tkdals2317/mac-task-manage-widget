@@ -535,7 +535,7 @@ pub fn pty_login(program: &str, args: &[String], env: &HashMap<String, String>, 
     let mut sent = [0u32; 3];
     let mut failure: Option<String> = None;
     let mut timed_out = false;
-    let deadline = start + timeout;
+    let mut deadline = start + timeout;
     let mut exit: Option<i32> = None;
     let mut used_counter: Option<u64> = None;
     loop {
@@ -550,6 +550,11 @@ pub fn pty_login(program: &str, args: &[String], env: &HashMap<String, String>, 
                 transcript.push_str(&format!("[{:>6}ms] < {}\n", start.elapsed().as_millis(), s.escape_debug()));
                 buf.push_str(&s);
                 all.push_str(&s);
+                // 클러스터가 tsh 자동 업데이트를 요구하면 로그인 전에 새 tsh 를 받는다 (느리면 1분 넘게).
+                // 중간에 끊으면 다음 시도도 처음부터 받으니, 진행 출력이 오는 동안은 제한 시간을 다시 잡는다.
+                if s.contains("Update progress") {
+                    deadline = Instant::now() + timeout;
+                }
                 for r in terminal_replies(&s) {
                     let _ = writer.write_all(r.as_bytes());
                 }
