@@ -135,8 +135,12 @@ public final class LoginCancel: @unchecked Sendable {
     private let lock = NSLock()
     private var pid: Int32 = 0
     private var cancelled = false
+    private var progressAt: Date?
     public init() {}
     public var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
+    /// tsh 자동 업데이트 진행 출력을 마지막으로 받은 시각. 다운로드 중인 로그인을 멈춘 것으로 보지 않게 쓴다.
+    public var lastProgress: Date? { lock.lock(); defer { lock.unlock() }; return progressAt }
+    fileprivate func progressed() { lock.lock(); progressAt = Date(); lock.unlock() }
     fileprivate func attach(pid: Int32) { lock.lock(); self.pid = pid; lock.unlock() }
     public func cancel() {
         lock.lock(); cancelled = true; let p = pid; lock.unlock()
@@ -173,6 +177,7 @@ public struct TeleportLogin {
     }
 
     static let sendDelayMicros: useconds_t = 300_000
+    static let updateProgressMarker = "Update progress"
 
     /// 출력에 섞인 터미널 질의에 대한 답. OSC 10/11(전경/배경색), DSR(커서 위치), DA(장치 속성).
     static func terminalReplies(to output: String) -> [String] {
@@ -231,7 +236,7 @@ public struct TeleportLogin {
         var buf = "", all = ""
         var sent = [Int](repeating: 0, count: Self.prompts.count)
         var failure: String?
-        let deadline = Date().addingTimeInterval(timeout)
+        var deadline = Date().addingTimeInterval(timeout)
         var bytes = [UInt8](repeating: 0, count: 4096)
         loop: while true {
             if Date() > deadline {
@@ -251,6 +256,12 @@ public struct TeleportLogin {
             let s = String(decoding: bytes[0..<n], as: UTF8.self)
             buf += s; all += s
             events.append(.init(ms: ms(), outbound: false, text: s))
+            // 클러스터가 tsh 자동 업데이트를 요구하면 로그인 전에 새 tsh 를 받는다 (느리면 1분 넘게).
+            // 중간에 끊으면 다음 시도도 처음부터 받으니, 진행 출력이 오는 동안은 제한 시간을 다시 잡는다.
+            if s.contains(Self.updateProgressMarker) {
+                deadline = Date().addingTimeInterval(timeout)
+                cancel?.progressed()
+            }
             // 최신 tsh 는 터미널에 배경색(OSC 11)·커서 위치(DSR) 를 묻고 답을 기다린다. 실제 터미널처럼 답해 준다.
             // 답하지 않으면 tsh 가 멈추거나, 뒤에 보내는 Enter/비밀번호를 그 답으로 읽어 버린다.
             for reply in Self.terminalReplies(to: s) {
