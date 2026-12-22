@@ -6,6 +6,7 @@ let teleportDownloadURL = URL(string: "https://goteleport.com/download/")!
 
 struct TeleportView: View {
     @ObservedObject var tp: TeleportManager
+    @ObservedObject var aws: AwsSsoManager
     @Environment(\.fontScale) private var scale
 
     var body: some View {
@@ -27,6 +28,7 @@ struct TeleportView: View {
     private var main: some View {
         VStack(spacing: 0) {
             statusCard
+            if aws.enabled { awsRow }
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -100,6 +102,39 @@ struct TeleportView: View {
         }
         .controlSize(.small)
         .padding(.horizontal, 12).padding(.vertical, 8)
+    }
+
+    private var awsRow: some View {
+        HStack(spacing: 6) {
+            Group {
+                if aws.session == nil {
+                    Text("AWS SSO · 설정 > Teleport 에서 세션을 골라 주세요").foregroundStyle(.secondary)
+                } else if aws.awsPath == nil {
+                    Text("AWS SSO · aws CLI 를 찾지 못했어요").foregroundStyle(.secondary)
+                } else if aws.profile == nil {
+                    let m = "AWS SSO · 이 세션을 쓰는 프로필이 없어요 · ~/.aws/config 에 프로필을 추가해 주세요"
+                    Text(m).foregroundStyle(.secondary).help(m)
+                } else if aws.status == .loggedIn {
+                    // 터미널에서 로그인했을 수 있어 오늘 ATM 이 한 로그인만 시각을 보여 줌
+                    Text("AWS SSO · 로그인됨" + (aws.lastLogin.flatMap { Calendar.current.isDateInToday($0) ? $0 : nil }.map { " · 마지막 로그인 \(Self.hm.string(from: $0))" } ?? ""))
+                        .foregroundStyle(.green)
+                } else {
+                    Text(aws.status == .needsLogin ? "AWS SSO · 로그인 필요" : "AWS SSO").foregroundStyle(.secondary)
+                }
+            }
+            .lineLimit(1)
+            if let m = aws.message { Text(m).foregroundStyle(.red).lineLimit(1).help(m) }
+            Spacer()
+            if aws.loggingIn {
+                ProgressView().controlSize(.small)
+                Text("브라우저에서 허용을 눌러 주세요").foregroundStyle(.secondary)
+            } else if aws.session != nil, aws.awsPath != nil, aws.status != .loggedIn {
+                chip("arrow.right.circle.fill", "AWS 로그인", .solid) { await aws.login() }
+            }
+        }
+        .font(.system(size: 11 * scale))
+        .controlSize(.small)
+        .padding(.horizontal, 12).padding(.bottom, 8)
     }
 
     private func chip(_ icon: String, _ text: String, _ style: AccentChip.Style, _ action: @escaping () async -> Void) -> some View {

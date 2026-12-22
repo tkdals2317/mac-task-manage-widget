@@ -92,6 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         state.startInbox()
         state.teleport.start()
+        state.aws.start()
         // UI 가 뜬 뒤 지난번에 켜 둔 Teleport DB 를 다시 연결
         Task { [state] in
             try? await Task.sleep(nanoseconds: 3_000_000_000)

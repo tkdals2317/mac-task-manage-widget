@@ -59,7 +59,7 @@ struct RootView: View {
         case "notes": NotesView()
         case "pr": PRView(pr: state.pr)
         case "e2e": E2EView(e2e: state.e2e)
-        case "teleport": TeleportView(tp: state.teleport)
+        case "teleport": TeleportView(tp: state.teleport, aws: state.aws)
         default: TasksView()
         }
     }

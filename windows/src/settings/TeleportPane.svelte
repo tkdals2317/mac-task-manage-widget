@@ -1,15 +1,20 @@
 <script lang="ts">
-  // 설정 > Teleport (Mac teleportPane): tsh 경로, 자동 연결·확인 주기, 설정 다시 하기, teleport.json 열기.
+  // 설정 > Teleport (Mac teleportPane): tsh 경로, 자동 연결·확인 주기, AWS SSO 세션·자동 로그인, 설정 다시 하기, teleport.json 열기.
   import { onMount } from "svelte";
   import { emit } from "@tauri-apps/api/event";
   import { ALL_TABS as ALL, setSetting, settings, toggledTabs, enabledTabs } from "../lib/settings.svelte";
   import { native } from "../lib/native";
+  import { parseAwsSso, pickAwsSession } from "../lib/teleportCore";
   import Segmented from "./Segmented.svelte";
 
   let found = $state<[string, string] | null | undefined>(undefined);
+  let awsSessions = $state<string[]>([]);
 
   async function find() { found = await native.which("tsh", settings.tshPath).catch(() => null); }
-  onMount(() => { void find(); });
+  onMount(() => {
+    void find();
+    void native.homeRead(".aws/config").catch(() => null).then((c) => (awsSessions = parseAwsSso(c).sessions));
+  });
 
   function redoSetup() {
     if (!enabledTabs(settings.enabledTabs, ALL).includes("teleport")) setSetting("enabledTabs", toggledTabs("teleport", settings.enabledTabs, ALL));
@@ -43,6 +48,21 @@
         options={[{ value: 30, label: "30초" }, { value: 60, label: "1분" }, { value: 120, label: "2분" }, { value: 300, label: "5분" }]} />
     </div>
   </div>
+  {#if awsSessions.length}
+    <div class="card">
+      <div class="srow">
+        <span>AWS SSO 세션</span>
+        <select class="field" value={pickAwsSession(awsSessions, settings.awsSsoSession)} onchange={(e) => setSetting("awsSsoSession", e.currentTarget.value)}>
+          <option value="" disabled>골라 주세요</option>
+          {#each awsSessions as s}<option value={s}>{s}</option>{/each}
+        </select>
+      </div>
+      <label class="srow">
+        <span>ATM 을 켜거나 깨어날 때 자동 로그인 (하루 한 번)</span>
+        <input class="switch" type="checkbox" checked={settings.awsSsoAutoLogin} onchange={(e) => setSetting("awsSsoAutoLogin", e.currentTarget.checked)} />
+      </label>
+    </div>
+  {/if}
   <div class="card">
     <div class="srow col">
       <div class="actions">

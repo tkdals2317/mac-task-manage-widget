@@ -37,6 +37,7 @@ final class AppState: ObservableObject {
     let todoStore: TodoStore
     let tagStore = TagStore()
     let teleport = TeleportManager()
+    let aws = AwsSsoManager()
     let notes = NotesModel()
     let pr = PRModel()
     let e2e = E2EModel()

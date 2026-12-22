@@ -62,6 +62,9 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.tshPath) private var tshPath = ""
     @AppStorage(SettingsKey.teleportAutoConnect) private var teleportAutoConnect = true
     @AppStorage(SettingsKey.teleportCheckSeconds) private var teleportCheckSeconds = 60
+    @AppStorage(SettingsKey.awsSsoSession) private var awsSsoSession = ""
+    @AppStorage(SettingsKey.awsSsoAutoLogin) private var awsSsoAutoLogin = true
+    @State private var awsSessions: [String] = []
     @AppStorage(SettingsKey.enabledTabs) private var enabledTabs = "tasks,summary"
     @AppStorage(SettingsKey.userRole) private var userRole = ""
     @State private var confirmRolePreset = false
@@ -305,6 +308,22 @@ struct SettingsView: View {
                 Text("5분").tag(300)
             }
             .pickerStyle(.segmented)
+        }
+        // 화면을 열 때 파일만 읽고 aws 명령은 부르지 않음
+        .onAppear { awsSessions = AwsSso.readConfig().sessions }
+        if !awsSessions.isEmpty {
+            Section("AWS SSO") {
+                Picker("AWS SSO 세션", selection: Binding(
+                    get: { if case .session(let s) = AwsSso.choose(sessions: awsSessions, saved: awsSsoSession) { s } else { "" } },
+                    set: { awsSsoSession = $0 }
+                )) {
+                    if case .choose = AwsSso.choose(sessions: awsSessions, saved: awsSsoSession) { Text("골라 주세요").tag("") }
+                    ForEach(awsSessions, id: \.self) { Text($0).tag($0) }
+                }
+                Toggle("ATM 을 켜거나 깨어날 때 자동 로그인 (하루 한 번)", isOn: $awsSsoAutoLogin)
+            }
+            .onChange(of: awsSsoSession) { _, _ in Task { await state.aws.check(allowAuto: false) } }
+            .onChange(of: awsSsoAutoLogin) { _, _ in Task { await state.aws.check(allowAuto: false) } }
         }
         Section {
             Button("설정 다시 하기") {
