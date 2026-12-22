@@ -30,6 +30,7 @@ public enum SettingsKey {
     public static let jiraSectionCollapsed = "jiraSectionCollapsed"
     public static let jiraVersionFilter = "jiraVersionFilter"
     public static let jiraGroupByVersion = "jiraGroupByVersion"
+    public static let jiraHideDone = "jiraHideDone"
     public static let sortTodosByTag = "sortTodosByTag"
     public static let globalHotKeyEnabled = "globalHotKeyEnabled"
     public static let globalHotKey = "globalHotKey"
@@ -206,6 +207,10 @@ public final class Settings {
     public var jiraVersionFilter: String {
         get { string(SettingsKey.jiraVersionFilter, "") }
         set { d.set(newValue, forKey: SettingsKey.jiraVersionFilter) }
+    }
+    public var jiraHideDone: Bool {
+        get { bool(SettingsKey.jiraHideDone, false) }
+        set { d.set(newValue, forKey: SettingsKey.jiraHideDone) }
     }
     public var jiraGroupByVersion: Bool {
         get { bool(SettingsKey.jiraGroupByVersion, false) }

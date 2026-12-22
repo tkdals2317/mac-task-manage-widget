@@ -1,7 +1,7 @@
 <script lang="ts">
   import { openUrl } from "@tauri-apps/plugin-opener";
   import {
-    JIRA_TOKEN_URL, commonPrefix, filterByVersion, groupedByStatus, groupedByVersion, displayVersion, parseVersionFilter,
+    JIRA_TOKEN_URL, commonPrefix, statusSummary, visibleIssues, filterByVersion, groupedByStatus, groupedByVersion, displayVersion, parseVersionFilter,
   } from "../lib/jira";
   import { native } from "../lib/native";
   import { settings } from "../lib/settings.svelte";
@@ -9,7 +9,9 @@
   import JiraRow from "./JiraRow.svelte";
 
   const filter = $derived(parseVersionFilter(settings.jiraVersionFilter));
-  const filtered = $derived(filterByVersion(jira.issues, filter));
+  const base = $derived(filterByVersion(jira.issues, filter));
+  const hideDone = $derived(settings.jiraHideDone);
+  const filtered = $derived(visibleIssues(base, hideDone));
   const prefix = $derived(commonPrefix(jira.issues.flatMap((i) => i.fixVersions)));
   const groupBy = $derived(settings.jiraGroupByVersion);
   // 필터 중엔 버전 칩이 필요 없다. 버전별로 묶었을 땐 버전 칩이 헤더에 있으니 칩을 안 단다 (Mac 은 .status = 칩 없음).
@@ -34,9 +36,12 @@
     </div>
   {:else}
     {#if groupBy}
-      {#each groupedByVersion(filtered) as g (g.title ?? "\u0000none")}
-        <div class="ghdr">{g.title === null ? "버전 없음" : displayVersion(g.title, prefix)} · {g.issues.length}</div>
-        {#each g.issues as i (i.id)}<JiraRow issue={i} {prefix} {trailing} />{/each}
+      {#each groupedByVersion(base) as g (g.title ?? "\u0000none")}
+        {@const shown = visibleIssues(g.issues, hideDone)}
+        {#if shown.length > 0}
+          <div class="ghdr"><span>{g.title === null ? "버전 없음" : displayVersion(g.title, prefix)} · {g.issues.length}</span><span class="gsum">{statusSummary(g.issues)}</span></div>
+          {#each shown as i (i.id)}<JiraRow issue={i} {prefix} {trailing} />{/each}
+        {/if}
       {/each}
     {:else}
       {#each groupedByStatus(filtered) as g (g.status)}
@@ -44,11 +49,8 @@
         {#each g.issues as i (i.id)}<JiraRow issue={i} {prefix} {trailing} />{/each}
       {/each}
     {/if}
-    {#if filtered.length === 0 && filter.kind !== "all" && settled}
-      <div class="empty muted">이 버전의 미완료 이슈 없음</div>
-    {/if}
-    {#if jira.issues.length === 0 && filter.kind === "all" && settled}
-      <div class="empty faint">미완료 이슈 없음</div>
+    {#if filtered.length === 0 && settled}
+      <div class="empty muted">{filter.kind === "all" ? "" : "이 버전의 "}{hideDone ? "미완료 이슈 없음" : "이슈 없음"}</div>
     {/if}
     {#if jira.truncated}<div class="trunc muted">100건까지만 표시</div>{/if}
     <div class="footer muted">
@@ -67,7 +69,8 @@
 <style>
   .setup { display: flex; gap: 8px; padding: 8px 0; flex-wrap: wrap; }
   .setup .btn { font-size: 0.92em; padding: 2px 10px; }
-  .ghdr { font-size: 0.92em; font-weight: 600; color: var(--fg2); padding: 8px 0 2px; }
+  .ghdr { display: flex; justify-content: space-between; gap: 8px; font-size: 0.92em; font-weight: 600; color: var(--fg2); padding: 8px 0 2px; }
+  .gsum { font-size: 0.95em; font-weight: 400; color: var(--fg3); }
   .empty { padding: 8px 0; }
   .trunc { font-size: 0.88em; padding-top: 4px; }
   .footer { display: flex; align-items: center; gap: 6px; font-size: 0.92em; padding-top: 6px; }
