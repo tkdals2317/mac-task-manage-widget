@@ -8,6 +8,7 @@ struct JiraSection: View {
     @AppStorage(SettingsKey.jiraRefreshMinutes) private var refreshMinutes = 5
     @AppStorage(SettingsKey.jiraVersionFilter) private var versionFilter = ""
     @AppStorage(SettingsKey.jiraGroupByVersion) private var groupByVersion = false
+    @AppStorage(SettingsKey.jiraHideDone) private var hideDone = false
 
     private var filter: VersionFilter { VersionFilter(storage: versionFilter) }
 
@@ -27,13 +28,17 @@ struct JiraSection: View {
                 .font(.system(size: 11 * scale))
                 .padding(.vertical, 8)
             } else {
-                let filtered = JiraVersions.filter(state.jiraIssues, filter)
+                let base = JiraVersions.filter(state.jiraIssues, filter)
+                let filtered = JiraVersions.visible(base, hideDone: hideDone)
                 let prefix = JiraVersions.commonPrefix(state.jiraIssues.flatMap(\.fixVersions))
                 let mode: JiraRow.Trailing = filter != .all ? .none : (groupByVersion ? .status : .version)
                 if groupByVersion {
-                    ForEach(Array(JiraVersions.grouped(filtered).enumerated()), id: \.offset) { _, group in
-                        JiraGroupHeader(text: "\(group.title.map { JiraVersions.display($0, prefix: prefix) } ?? "버전 없음") · \(group.issues.count)")
-                        ForEach(group.issues) { JiraRow(issue: $0, baseURL: jiraBaseURL, prefix: prefix, trailing: mode == .version ? .status : mode) }
+                    ForEach(Array(JiraVersions.grouped(base).enumerated()), id: \.offset) { _, group in
+                        let shown = JiraVersions.visible(group.issues, hideDone: hideDone)
+                        if !shown.isEmpty {
+                            JiraGroupHeader(text: "\(group.title.map { JiraVersions.display($0, prefix: prefix) } ?? "버전 없음") · \(group.issues.count)", trailing: JiraVersions.statusSummary(group.issues))
+                            ForEach(shown) { JiraRow(issue: $0, baseURL: jiraBaseURL, prefix: prefix, trailing: mode == .version ? .status : mode) }
+                        }
                     }
                 } else {
                     ForEach(JiraClient.grouped(filtered), id: \.status) { group in
@@ -41,11 +46,9 @@ struct JiraSection: View {
                         ForEach(group.issues) { JiraRow(issue: $0, baseURL: jiraBaseURL, prefix: prefix, trailing: mode) }
                     }
                 }
-                if filtered.isEmpty && filter != .all && state.jiraError == nil && state.jiraUpdatedAt != nil {
-                    Text("이 버전의 미완료 이슈 없음").font(.system(size: 11.5 * scale)).foregroundStyle(.secondary).padding(.vertical, 8)
-                }
-                if state.jiraIssues.isEmpty && filter == .all && state.jiraError == nil && state.jiraUpdatedAt != nil {
-                    Text("미완료 이슈 없음").font(.system(size: 11.5 * scale)).foregroundStyle(.tertiary).padding(.vertical, 8)
+                if filtered.isEmpty && state.jiraError == nil && state.jiraUpdatedAt != nil {
+                    Text((filter == .all ? "" : "이 버전의 ") + (hideDone ? "미완료 이슈 없음" : "이슈 없음"))
+                        .font(.system(size: 11.5 * scale)).foregroundStyle(.secondary).padding(.vertical, 8)
                 }
                 if state.jiraTruncated {
                     Text("100건까지만 표시").font(.system(size: 10 * scale)).foregroundStyle(.secondary).padding(.top, 4)
@@ -88,12 +91,22 @@ struct JiraSection: View {
 /// Jira 목록의 묶음 머리글 (상태별·버전별). 할 일 탭과 E2E 탭의 이슈 선택이 같이 쓴다.
 struct JiraGroupHeader: View {
     let text: String
+    /// 오른쪽 맞춤 보조 문구(버전별 묶음의 상태 개수). 비면 안 그린다.
+    var trailing = ""
     @Environment(\.fontScale) private var scale
 
     var body: some View {
-        Text(text)
-            .font(.system(size: 10.5 * scale, weight: .semibold))
-            .foregroundStyle(.secondary)
+        HStack(spacing: 8) {
+            Text(text)
+                .font(.system(size: 10.5 * scale, weight: .semibold))
+            Spacer(minLength: 0)
+            if !trailing.isEmpty {
+                Text(trailing)
+                    .font(.system(size: 10 * scale))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .foregroundStyle(.secondary)
             .padding(.top, 8)
             .padding(.bottom, 2)
     }
@@ -310,9 +323,12 @@ struct JiraVersionMenu: View {
     @EnvironmentObject var state: AppState
     /// 비우면 할 일 탭의 Jira 목록. E2E 의 "보고" 목록처럼 다른 목록을 줄 수 있다.
     var issues: [JiraIssue]?
+    /// "완료 이슈 숨기기" 항목은 할 일 탭 목록에만 적용된다. E2E 는 false.
+    var allowsHideDone = true
     @Environment(\.fontScale) private var scale
     @AppStorage(SettingsKey.jiraVersionFilter) private var stored = ""
     @AppStorage(SettingsKey.jiraGroupByVersion) private var groupBy = false
+    @AppStorage(SettingsKey.jiraHideDone) private var hideDone = false
 
     private var list: [JiraIssue] { issues ?? state.jiraIssues }
     private var filter: VersionFilter { VersionFilter(storage: stored) }
@@ -320,6 +336,9 @@ struct JiraVersionMenu: View {
     var body: some View {
         if state.jiraConfigured {
             HStack(spacing: 3) {
+                if allowsHideDone && hideDone {
+                    Text("완료 숨김").font(.system(size: 10 * scale)).foregroundStyle(.tertiary)
+                }
                 Menu { menuItems } label: { pill }
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
@@ -345,6 +364,9 @@ struct JiraVersionMenu: View {
         item("버전 없음 (\(c.noneCount))", on: filter == .none, to: .none)
         Divider()
         Toggle("버전별로 묶기", isOn: $groupBy)
+        if allowsHideDone {
+            Toggle("완료 이슈 숨기기", isOn: $hideDone)
+        }
     }
 
     private func item(_ title: String, on: Bool, to f: VersionFilter) -> some View {

@@ -24,7 +24,7 @@ export class JiraError extends Error {
   }
 }
 
-export const DEFAULT_JQL = "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC";
+export const DEFAULT_JQL = "assignee = currentUser() AND (fixVersion in unreleasedVersions() OR (fixVersion is EMPTY AND statusCategory != Done)) ORDER BY updated DESC";
 /** E2E 탭 "보고" 목록 (기획자용). 할 일 탭의 JQL 설정과 무관하다. */
 export const REPORTER_JQL = "reporter = currentUser() AND statusCategory != Done ORDER BY updated DESC";
 export const effectiveJQL = (custom: string) => custom.trim() || DEFAULT_JQL;
@@ -193,6 +193,17 @@ export function filterByVersion(issues: JiraIssue[], f: VersionFilter): JiraIssu
     case "none": return issues.filter((i) => i.fixVersions.length === 0);
     case "named": return issues.filter((i) => i.fixVersions.includes(f.name));
   }
+}
+
+/** "완료 이슈 숨기기"가 켜지면 statusCategory 가 done 인 이슈를 뺀다. */
+export const visibleIssues = (issues: JiraIssue[], hideDone: boolean): JiraIssue[] =>
+  hideDone ? issues.filter((i) => i.statusCategory !== "done") : issues;
+
+/** 묶음 머리글 오른쪽에 붙일 "미완료 15 · 완료 49". 0건인 쪽은 뺀다. 완료는 statusCategory 가 done 인 이슈. */
+export function statusSummary(issues: JiraIssue[]): string {
+  const done = issues.filter((i) => i.statusCategory === "done").length;
+  const open = issues.length - done;
+  return [open > 0 ? `미완료 ${open}` : "", done > 0 ? `완료 ${done}` : ""].filter(Boolean).join(" · ");
 }
 
 /** 버전별 묶음. title null = "버전 없음". 여러 버전 이슈는 각 버전에 한 번씩. */

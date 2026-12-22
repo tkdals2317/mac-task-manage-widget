@@ -66,6 +66,7 @@ export const DEFAULTS = {
   jiraSectionCollapsed: false,
   jiraVersionFilter: "",
   jiraGroupByVersion: false,
+  jiraHideDone: false,
   sortTodosByTag: true,
   notesMemoCollapsed: false,
   notesLinkCollapsed: false,

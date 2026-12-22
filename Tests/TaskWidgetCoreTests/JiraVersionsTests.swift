@@ -11,6 +11,27 @@ final class JiraVersionsTests: XCTestCase {
         [issue("A", ["15.9.2"]), issue("B", ["15.10.0"]), issue("C", ["15.9.2", "15.10.0"]), issue("D", [])]
     }
 
+    func testVisibleHidesDone() {
+        func make(_ id: String, _ category: String) -> JiraIssue {
+            JiraIssue(id: id, summary: id, status: "s", statusCategory: category,
+                      priority: nil, updated: Date(timeIntervalSince1970: 0), fixVersions: [])
+        }
+        let list = [make("A", "new"), make("B", "done"), make("C", "indeterminate")]
+        XCTAssertEqual(JiraVersions.visible(list, hideDone: false).map(\.id), ["A", "B", "C"])
+        XCTAssertEqual(JiraVersions.visible(list, hideDone: true).map(\.id), ["A", "C"])
+    }
+
+    func testStatusSummary() {
+        func make(_ id: String, _ category: String) -> JiraIssue {
+            JiraIssue(id: id, summary: id, status: "s", statusCategory: category,
+                      priority: nil, updated: Date(timeIntervalSince1970: 0), fixVersions: [])
+        }
+        XCTAssertEqual(JiraVersions.statusSummary([make("A", "new"), make("B", "indeterminate"), make("C", "done")]), "미완료 2 · 완료 1")
+        XCTAssertEqual(JiraVersions.statusSummary([make("C", "done")]), "완료 1")
+        XCTAssertEqual(JiraVersions.statusSummary([make("A", "new")]), "미완료 1")
+        XCTAssertEqual(JiraVersions.statusSummary([]), "")
+    }
+
     func testStorageRoundTrip() {
         for f in [VersionFilter.all, .none, .named("15.3.0")] {
             XCTAssertEqual(VersionFilter(storage: f.storage), f)

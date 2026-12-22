@@ -1,6 +1,6 @@
 <script lang="ts">
   // 할 일 탭 (Mac TasksView): 내 할 일 + 완료 + Jira.
-  import { filterByVersion, parseVersionFilter } from "../lib/jira";
+  import { filterByVersion, parseVersionFilter, visibleIssues } from "../lib/jira";
   import { setSetting, settings } from "../lib/settings.svelte";
   import { addTodo, clearDone, doneTodos, openTodos } from "../lib/todos.svelte";
   import Icon from "../tasks/Icon.svelte";
@@ -17,7 +17,7 @@
 
   const open = $derived(openTodos(settings.sortTodosByTag));
   const done = $derived(doneTodos());
-  const jiraCount = $derived(filterByVersion(jira.issues, parseVersionFilter(settings.jiraVersionFilter)).length);
+  const jiraCount = $derived(visibleIssues(filterByVersion(jira.issues, parseVersionFilter(settings.jiraVersionFilter)), settings.jiraHideDone).length);
 
   function submit() {
     addTodo(newTitle);

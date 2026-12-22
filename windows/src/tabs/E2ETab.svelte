@@ -11,7 +11,7 @@
   import { jira, refreshJira, refreshReporter, reporter } from "../tasks/jiraState.svelte";
   import { checkAside, cancelJob, job as jobOf, commentableIssues, commentId, deleteJob, e2e, existingScreenshots, isRunning, issueLink, openLog, openResult, reload, retry, revealJob, exportReport, submit } from "../lib/e2e.svelte";
   import { e2eURLKey, setSetting, settings } from "../lib/settings.svelte";
-  import { commonPrefix, displayVersion, filterByVersion, groupedByVersion, parseVersionFilter, type JiraIssue } from "../lib/jira";
+  import { commonPrefix, displayVersion, filterByVersion, groupedByVersion, parseVersionFilter, statusSummary, type JiraIssue } from "../lib/jira";
   import { forcesReadOnly, parseEnv, parseIssueKeys, selectableEnvs, type E2EEnv, type IssueResult, type Job } from "../lib/e2eCore";
   import EnvTag from "../e2e/EnvTag.svelte";
   import JobStatus from "../e2e/JobStatus.svelte";
@@ -126,7 +126,7 @@
 
     <SectionHeader title="이슈 선택" count={keys.length} bind:collapsed={() => settings.e2eIssuesCollapsed, (v) => setSetting("e2eIssuesCollapsed", v)}>
       {#snippet trailing()}
-        <JiraVersionMenu issues={list.issues} />
+        <JiraVersionMenu issues={list.issues} allowHideDone={false} />
         <button class="icon-btn mini" title="Jira 새로고침" aria-label="Jira 새로고침" onclick={() => refreshList()}><Icon name="refresh" size={0.9} /></button>
       {/snippet}
     </SectionHeader>
@@ -142,7 +142,7 @@
         </div>
         {#if settings.jiraGroupByVersion}
           {#each groupedByVersion(filtered) as g (g.title ?? "\u0000none")}
-            <div class="ghdr">{g.title === null ? "버전 없음" : displayVersion(g.title, prefix)} · {g.issues.length}</div>
+            <div class="ghdr"><span>{g.title === null ? "버전 없음" : displayVersion(g.title, prefix)} · {g.issues.length}</span><span class="gsum">{statusSummary(g.issues)}</span></div>
             {#each g.issues as i (i.id)}{@render issueRow(i)}{/each}
           {/each}
         {:else}
@@ -254,7 +254,8 @@
   .faint { color: var(--fg3); }
   .sm { font-size: 0.82em; }
   .err1 { color: var(--danger); font-size: 0.92em; padding: 3px 0; overflow-wrap: anywhere; }
-  .ghdr { font-size: 0.9em; font-weight: 600; color: var(--fg2); padding: 8px 0 2px; }
+  .ghdr { display: flex; justify-content: space-between; gap: 8px; font-size: 0.9em; font-weight: 600; color: var(--fg2); padding: 8px 0 2px; }
+  .gsum { font-size: 0.95em; font-weight: 400; color: var(--fg3); }
   .irow { display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 0; border: none; border-bottom: 1px solid var(--line); background: transparent; text-align: left; }
   .chk { color: var(--fg2); display: inline-flex; flex: none; }
   .chk.on { color: var(--accent); }

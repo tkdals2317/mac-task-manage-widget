@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  commonPrefix, decodeIssueDetail, decodeRemoteLinks, mediaFileIdFromLocation, multipart, decodePage, displayVersion, effectiveJQL, DEFAULT_JQL, REPORTER_JQL, filterByVersion, groupedByStatus, groupedByVersion,
+  commonPrefix, decodeIssueDetail, decodeRemoteLinks, mediaFileIdFromLocation, multipart, decodePage, displayVersion, effectiveJQL, DEFAULT_JQL, REPORTER_JQL, filterByVersion, statusSummary, visibleIssues, groupedByStatus, groupedByVersion,
   normalizeBase, parseJiraDate, parseVersionFilter, releaseOrder, transitionError, versionCounts, versionFilterStorage, versionTag,
   type JiraIssue,
 } from "./jira";
@@ -122,5 +122,23 @@ describe("E2E 이슈 상세·첨부", () => {
     const text = new TextDecoder("latin1").decode(body);
     expect(text).toContain('Content-Disposition: form-data; name="file"; filename="ab.png"\r\nContent-Type: image/png\r\n\r\n');
     expect(text.endsWith("\x01\x02\x03\r\n--B--\r\n")).toBe(true);
+  });
+});
+
+describe("statusSummary", () => {
+  const mk = (cat: string) => issue("X", [], "s", cat);
+  it("미완료·완료 개수, 0건인 쪽은 뺀다", () => {
+    expect(statusSummary([mk("new"), mk("indeterminate"), mk("done")])).toBe("미완료 2 · 완료 1");
+    expect(statusSummary([mk("done")])).toBe("완료 1");
+    expect(statusSummary([mk("new")])).toBe("미완료 1");
+    expect(statusSummary([])).toBe("");
+  });
+});
+
+describe("visibleIssues", () => {
+  const list = [issue("A", [], "s", "new"), issue("B", [], "s", "done"), issue("C", [], "s", "indeterminate")];
+  it("숨김이 꺼져 있으면 그대로, 켜져 있으면 done 을 뺀다", () => {
+    expect(visibleIssues(list, false).map((i) => i.id)).toEqual(["A", "B", "C"]);
+    expect(visibleIssues(list, true).map((i) => i.id)).toEqual(["A", "C"]);
   });
 });

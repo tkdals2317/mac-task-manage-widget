@@ -64,6 +64,28 @@ public enum JiraVersions {
         return names.allSatisfy { $0.hasPrefix(prefix) && $0.count > prefix.count } ? prefix : ""
     }
 
+    /// "완료 이슈 숨기기"가 켜지면 statusCategory 가 done 인 이슈를 뺀다.
+    public static func visible(_ issues: [JiraIssue], hideDone: Bool) -> [JiraIssue] {
+        if !hideDone {
+            return issues
+        }
+        return issues.filter { $0.statusCategory != "done" }
+    }
+
+    /// 묶음 머리글 오른쪽에 붙일 "미완료 15 · 완료 49". 0건인 쪽은 뺀다. 완료는 statusCategory 가 done 인 이슈.
+    public static func statusSummary(_ issues: [JiraIssue]) -> String {
+        let doneCount = issues.filter { $0.statusCategory == "done" }.count
+        let openCount = issues.count - doneCount
+        var parts: [String] = []
+        if openCount > 0 {
+            parts.append("미완료 \(openCount)")
+        }
+        if doneCount > 0 {
+            parts.append("완료 \(doneCount)")
+        }
+        return parts.joined(separator: " · ")
+    }
+
     public static func display(_ name: String, prefix: String) -> String {
         name.hasPrefix(prefix) ? String(name.dropFirst(prefix.count)) : name
     }

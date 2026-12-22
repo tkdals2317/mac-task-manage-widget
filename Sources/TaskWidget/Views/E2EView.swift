@@ -67,7 +67,7 @@ private struct E2ERequestView: View {
                 E2ESetupSection(e2e: e2e, env: env).id(env)
 
                 SectionHeader(title: "이슈 선택", count: keys.count, collapsed: $issuesCollapsed) {
-                    JiraVersionMenu(issues: listedIssues)
+                    JiraVersionMenu(issues: listedIssues, allowsHideDone: false)
                     Button { Task { await refreshList() } } label: {
                         Image(systemName: "arrow.clockwise").font(.system(size: 10 * scale))
                     }
@@ -142,7 +142,7 @@ private struct E2ERequestView: View {
             if groupByVersion {
                 let prefix = JiraVersions.commonPrefix(listedIssues.flatMap(\.fixVersions))
                 ForEach(Array(JiraVersions.grouped(issues).enumerated()), id: \.offset) { _, group in
-                    JiraGroupHeader(text: "\(group.title.map { JiraVersions.display($0, prefix: prefix) } ?? "버전 없음") · \(group.issues.count)")
+                    JiraGroupHeader(text: "\(group.title.map { JiraVersions.display($0, prefix: prefix) } ?? "버전 없음") · \(group.issues.count)", trailing: JiraVersions.statusSummary(group.issues))
                     ForEach(group.issues) { issueRow($0) }
                 }
             } else {

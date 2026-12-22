@@ -9,7 +9,7 @@
   import Menu, { type MenuItem } from "./Menu.svelte";
 
   /** 비우면 할 일 탭의 Jira 목록. E2E 의 "보고" 목록처럼 다른 목록을 줄 수 있다. */
-  let { issues: given }: { issues?: JiraIssue[] } = $props();
+  let { issues: given, allowHideDone = true }: { issues?: JiraIssue[]; allowHideDone?: boolean } = $props();
   const issues = $derived(given ?? jira.issues);
 
   let open = $state(false);
@@ -33,11 +33,13 @@
     item(`버전 없음 (${counts.noneCount})`, { kind: "none" }),
     { separator: true },
     { label: "버전별로 묶기", checked: settings.jiraGroupByVersion, onselect: () => setSetting("jiraGroupByVersion", !settings.jiraGroupByVersion) },
+    ...(allowHideDone ? [{ label: "완료 이슈 숨기기", checked: settings.jiraHideDone, onselect: () => setSetting("jiraHideDone", !settings.jiraHideDone) }] : []),
   ]);
 </script>
 
 {#if jira.configured}
   <span class="wrap">
+    {#if allowHideDone && settings.jiraHideDone}<span class="hint">완료 숨김</span>{/if}
     <button bind:this={btn} class="pill" class:selected onclick={() => (open = !open)}>
       {#if filter.kind === "all" && settings.jiraGroupByVersion}<Icon name="split" size={0.85} />{/if}
       {label}
@@ -59,5 +61,6 @@
     font-size: 0.92em; color: var(--fg2); background: transparent; border: 1px solid var(--line);
   }
   .pill.selected { color: var(--fg); background: var(--fill2); border-color: transparent; }
+  .hint { font-size: 0.85em; color: var(--fg3); }
   .icon-x { border: none; background: transparent; padding: 0; cursor: pointer; color: var(--fg2); display: inline-flex; }
 </style>
