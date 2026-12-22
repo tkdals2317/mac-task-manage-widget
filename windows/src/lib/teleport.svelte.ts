@@ -4,8 +4,10 @@ import { log, native, readJSON, writeJSON } from "./native";
 import { settings, setSetting } from "./settings.svelte";
 import {
   TELEPORT_ACCOUNT, TELEPORT_SERVICE, backoff, decideWatchdog, isAuthFailure, logoutArgs, namesToRestore, otpSecretOf,
-  parseConfig, parseSessionExpiry, proxyArgs, serializeConfig, waitText, type TeleportConfig, type TeleportTunnel,
+  parseAwsSso, parseConfig, pickAwsSession, parseSessionExpiry, proxyArgs, serializeConfig, waitText, type TeleportConfig, type TeleportTunnel,
 } from "./teleportCore";
+import { dayKey } from "./summaryCore";
+import { untrack } from "svelte";
 
 export type TunnelState = { kind: "disconnected" } | { kind: "connecting" } | { kind: "connected" } | { kind: "failed"; message: string } | { kind: "portInUse" };
 export interface TeleportSecrets { password: string; otpSecret: string }
@@ -291,19 +293,33 @@ export function startTeleport(tabEnabled: () => boolean): () => void {
   let timer: ReturnType<typeof setInterval> | undefined;
   let secs = 0;
   let lastTick = Date.now();
+  let lastAwsCheck = Date.now();
   const arm = () => {
     clearInterval(timer);
     secs = settings.teleportCheckSeconds;
     timer = setInterval(async () => {
       // 잠자기에서 깨면(틱 간격이 크게 벌어짐) 백오프를 건너뛰고 바로 확인
-      if (Date.now() - lastTick > secs * 3000 && wanted.size) { for (const k of Object.keys(retryAt)) delete retryAt[k]; log("teleport wake: check now"); }
+      const woke = Date.now() - lastTick > secs * 3000;
+      if (woke && wanted.size) { for (const k of Object.keys(retryAt)) delete retryAt[k]; log("teleport wake: check now"); }
       lastTick = Date.now();
       if (secs !== settings.teleportCheckSeconds) arm();
+      // 자정·세션 만료 시각에 자리 비운 채 브라우저가 뜨지 않게 자동 로그인은 시작·깨어남 때만
+      if (woke || Date.now() - lastAwsCheck >= AWS_CHECK_MS) { lastAwsCheck = Date.now(); void checkAws(tabEnabled, woke); }
       if (!tp.tshPath || !tp.config.user) return;
       await refreshStatus();
       await watchdog();
     }, secs * 1000);
   };
+  void checkAws(tabEnabled, true);
+  // 설정 창에서 세션·자동 로그인을 바꾸면 바로 다시 확인 (첫 실행은 위 시작 확인이 맡음)
+  let awsWatching = false;
+  $effect.root(() => {
+    $effect(() => {
+      void settings.awsSsoSession; void settings.awsSsoAutoLogin;
+      if (awsWatching) untrack(() => void checkAws(tabEnabled, false));
+      awsWatching = true;
+    });
+  });
   (async () => {
     await locateTsh();
     await reloadConfig();
@@ -316,6 +332,93 @@ export function startTeleport(tabEnabled: () => boolean): () => void {
     }
   })();
   return () => clearInterval(timer);
+}
+
+// ---- AWS SSO 매일 로그인 ----
+
+const AWS_DEFAULT_EXE = "C:\\Program Files\\Amazon\\AWSCLIV2\\aws.exe";
+const AWS_CHECK_MS = 5 * 60_000;
+
+export const aws = $state({
+  enabled: false,
+  // "" = 세션이 여러 개인데 설정에서 아직 안 고름
+  session: "",
+  noProfile: false,
+  missing: false,
+  status: "unknown" as "unknown" | "ok" | "needed",
+  busy: false,
+  error: null as string | null,
+});
+let awsPath: string | null = null;
+let awsChecking = false;
+let awsRecheck = false;
+
+const stderrHead = (s: string) => s.trim().replace(/\s+/g, " ").slice(0, 200);
+
+async function locateAws(): Promise<string | null> {
+  const found = (await native.which("aws").catch(() => null))?.[0];
+  if (found) return found;
+  return (await native.pathExists(AWS_DEFAULT_EXE).catch(() => false)) ? AWS_DEFAULT_EXE : null;
+}
+
+// 캐시 파일의 expiresAt 은 1시간짜리 토큰 만료라 12시간 세션 상태는 명령 성공 여부로 봄
+async function refreshAws(): Promise<void> {
+  const { sessions, profiles } = parseAwsSso(await native.homeRead(".aws/config").catch(() => null));
+  const session = pickAwsSession(sessions, settings.awsSsoSession);
+  aws.enabled = session !== null;
+  // 앞 세션의 로그인 실패 문구가 새 세션 줄에 남지 않게
+  if ((session ?? "") !== aws.session) { aws.error = null; aws.status = "unknown"; }
+  // 다른 세션의 로그인 시각을 이 세션 것처럼 보이지 않게 (앱 시작 때는 aws.session 이 비어 있어 지우지 않음)
+  if (aws.session && (session ?? "") !== aws.session) setSetting("awsSsoLastLogin", "");
+  aws.session = session ?? "";
+  const profile = session ? profiles[session] : undefined;
+  aws.noProfile = !!session && !profile;
+  if (!session) { aws.status = "unknown"; return; }
+  awsPath = await locateAws();
+  aws.missing = !awsPath;
+  if (!awsPath || !profile) { aws.status = "unknown"; return; }
+  // stdout 에 자격 증명이 나오므로 코드만 봄
+  const r = await native.run(awsPath, ["configure", "export-credentials", "--profile", profile, "--format", "process"], { timeoutMs: 20_000 }).catch(() => null);
+  const next = r?.code === 0 ? "ok" : "needed";
+  if (next === "needed" && aws.status !== "needed") log(`aws sso: 로그인 필요 profile=${profile} exit=${r?.code ?? -1}${r?.timedOut ? " TIMEOUT" : ""} ${stderrHead(r?.stderr ?? "")}`);
+  aws.status = next;
+  if (next === "ok") aws.error = null;
+}
+
+export async function awsLogin(kind: "auto" | "manual"): Promise<void> {
+  if (aws.busy || !awsPath || !aws.session) return;
+  aws.busy = true;
+  aws.error = null;
+  log(`aws sso: 로그인 시작 (${kind})`);
+  try {
+    const r = await native.run(awsPath, ["sso", "login", "--sso-session", aws.session], { timeoutMs: 300_000 })
+      .catch((e) => ({ code: -1, stdout: "", stderr: String(e), timedOut: false }));
+    if (r.code === 0) setSetting("awsSsoLastLogin", new Date().toISOString());
+    else {
+      aws.error = r.timedOut ? "5분 안에 허용하지 않아 멈췄어요" : "AWS 로그인에 실패했어요";
+      log(`aws sso: 로그인 실패 (${kind}) exit=${r.code}${r.timedOut ? " TIMEOUT" : ""} ${stderrHead(r.stderr)}`);
+    }
+  } finally {
+    aws.busy = false;
+  }
+  await refreshAws();
+}
+
+async function checkAws(tabEnabled: () => boolean, allowAuto: boolean): Promise<void> {
+  if (aws.busy) return;
+  // 진행 중인 확인은 바뀌기 전 설정을 읽었을 수 있어 끝난 뒤 한 번 더
+  if (awsChecking) { awsRecheck = true; return; }
+  awsChecking = true;
+  try {
+    await refreshAws();
+    while (awsRecheck) { awsRecheck = false; await refreshAws(); }
+  } finally { awsChecking = false; }
+  if (!allowAuto || !settings.awsSsoAutoLogin || aws.status !== "needed" || !tabEnabled()) return;
+  const today = dayKey(new Date());
+  if (settings.awsSsoAutoLoginDay === today) return;
+  // 브라우저 창을 무시하거나 실패해도 같은 날 다시 띄우지 않게 먼저 기록
+  setSetting("awsSsoAutoLoginDay", today);
+  await awsLogin("auto");
 }
 
 export const wasTouched = () => touched;

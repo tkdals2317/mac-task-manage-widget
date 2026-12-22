@@ -24,6 +24,10 @@ public enum SettingsKey {
     public static let teleportAutoConnect = "teleportAutoConnect"
     public static let teleportWanted = "teleportWanted"
     public static let teleportCheckSeconds = "teleportCheckSeconds"
+    public static let awsSsoLastLogin = "awsSsoLastLogin"
+    public static let awsSsoAutoLoginDay = "awsSsoAutoLoginDay"
+    public static let awsSsoSession = "awsSsoSession"
+    public static let awsSsoAutoLogin = "awsSsoAutoLogin"
     public static let lastTab = "lastTab"
     public static let enabledTabs = "enabledTabs"
     public static let todoSectionCollapsed = "todoSectionCollapsed"
@@ -223,6 +227,14 @@ public final class Settings {
     public var teleportAutoConnect: Bool {
         get { bool(SettingsKey.teleportAutoConnect, true) }
         set { d.set(newValue, forKey: SettingsKey.teleportAutoConnect) }
+    }
+    public var awsSsoSession: String {
+        get { string(SettingsKey.awsSsoSession, "") }
+        set { d.set(newValue, forKey: SettingsKey.awsSsoSession) }
+    }
+    public var awsSsoAutoLogin: Bool {
+        get { bool(SettingsKey.awsSsoAutoLogin, true) }
+        set { d.set(newValue, forKey: SettingsKey.awsSsoAutoLogin) }
     }
     /// Teleport 터널 확인 주기(초). 30/60/120/300 중 하나, 기본 60.
     public var teleportCheckSeconds: Int {

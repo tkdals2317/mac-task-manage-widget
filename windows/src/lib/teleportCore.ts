@@ -150,3 +150,31 @@ export function decideWatchdog(wanted: string[], running: Set<string>, healthy: 
 
 export const namesToRestore = (persisted: string[], configured: string[], enabled: boolean) =>
   enabled ? configured.filter((n) => persisted.includes(n)) : [];
+
+// ---- AWS SSO ----
+
+// sessions 는 [sso-session NAME] 순서대로, profiles 는 세션마다 그 세션을 쓰는 첫 프로필
+export function parseAwsSso(config: string | null): { sessions: string[]; profiles: Record<string, string> } {
+  const sessions: string[] = [], profiles: Record<string, string> = {};
+  let section = "";
+  for (const raw of (config ?? "").split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line.startsWith("#") || line.startsWith(";")) continue;
+    const head = /^\[\s*(.+?)\s*\]$/.exec(line);
+    if (head) {
+      section = head[1].replace(/\s+/g, " ");
+      const name = /^sso-session (.+)$/.exec(section)?.[1];
+      if (name && !sessions.includes(name)) sessions.push(name);
+      continue;
+    }
+    const used = /^sso_session\s*=\s*(.+?)$/.exec(line)?.[1];
+    if (!used || Object.hasOwn(profiles, used)) continue;
+    if (section === "default") profiles[used] = "default";
+    else if (section.startsWith("profile ")) profiles[used] = section.slice(8).trim();
+  }
+  return { sessions, profiles };
+}
+
+// null = 세션 없음(꺼짐), "" = 여러 개인데 아직 안 고름
+export const pickAwsSession = (sessions: string[], saved: string): string | null =>
+  !sessions.length ? null : sessions.includes(saved) ? saved : sessions.length === 1 ? sessions[0] : "";

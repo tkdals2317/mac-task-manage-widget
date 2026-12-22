@@ -6,8 +6,10 @@
   import { copyText } from "../lib/toast.svelte";
   import TeleportSetup from "../teleport/TeleportSetup.svelte";
   import {
-    tp, stateOf, loggedIn, isConfigured, connect, disconnect, connectAll, disconnectAll, relogin, refreshStatus, locateTsh,
+    tp, stateOf, loggedIn, isConfigured, connect, disconnect, connectAll, disconnectAll, relogin, refreshStatus, locateTsh, aws, awsLogin,
   } from "../lib/teleport.svelte";
+  import { settings } from "../lib/settings.svelte";
+  import { sameDay } from "../lib/summaryCore";
   import { groupOf, remainingText, type TeleportTunnel } from "../lib/teleportCore";
 
   let now = $state(Date.now());
@@ -33,6 +35,11 @@
   };
   const on = (t: TeleportTunnel) => ["connected", "connecting"].includes(stateOf(t).kind);
   let anyOn = $derived(tp.config.tunnels.some((t) => stateOf(t).kind !== "disconnected"));
+  // 오늘 ATM 에서 로그인한 경우만 시각을 보여 줌
+  let awsLastLogin = $derived.by(() => {
+    const d = settings.awsSsoLastLogin ? new Date(settings.awsSsoLastLogin) : null;
+    return d && sameDay(d, new Date(now)) ? d.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false }) : null;
+  });
 </script>
 
 {#if !tp.loaded}
@@ -41,7 +48,7 @@
   <TeleportSetup />
 {:else}
   <div class="tele">
-    <div class="top">
+    <div class="top" class:joined={aws.enabled}>
       {#if tp.busy}
         <span class="st"><span class="spin"><Sym name="refresh" /></span> {tp.busy}</span>
       {:else if loggedIn()}
@@ -56,6 +63,28 @@
       <button class="chip soft" disabled={!!tp.busy} onclick={connectAll}><Sym name="link" />모두 연결</button>
       <button class="chip plain" disabled={!anyOn && !loggedIn()} onclick={disconnectAll}><Sym name="x" />모두 끊기</button>
     </div>
+    {#if aws.enabled}
+      <div class="aws">
+        {#if !aws.session}
+          <span class="st">AWS SSO · 설정 &gt; Teleport 에서 세션을 골라 주세요</span>
+        {:else if aws.missing}
+          <span class="st">AWS SSO · aws CLI 를 찾지 못했어요</span>
+        {:else if aws.busy}
+          <span class="st"><span class="spin"><Sym name="refresh" /></span> AWS SSO · 브라우저에서 허용을 눌러 주세요</span>
+        {:else if aws.status === "ok"}
+          <span class="st ok"><Sym name="check-circle" /> AWS SSO · 로그인됨{#if awsLastLogin}<span class="faint">&nbsp;· 마지막 로그인 {awsLastLogin}</span>{/if}</span>
+        {:else if aws.noProfile}
+          <span class="st">AWS SSO · 이 세션을 쓰는 프로필이 없어요 · .aws\config 에 프로필을 추가해 주세요</span>
+        {:else}
+          <span class="st">{#if aws.status === "needed"}<Sym name="minus-circle" /> AWS SSO · 로그인 필요{:else}AWS SSO{/if}</span>
+        {/if}
+        {#if aws.error && !aws.busy}<span class="bad">{aws.error}</span>{/if}
+        <span class="grow"></span>
+        {#if aws.session && !aws.missing && !aws.busy && aws.status !== "ok"}
+          <button class="chip solid" onclick={() => awsLogin("manual")}><Sym name="arrow-right-circle" />AWS 로그인</button>
+        {/if}
+      </div>
+    {/if}
     {#if tp.message}<div class="msg">{tp.message} <button class="chip" onclick={() => native.openDataPath("logs/teleport-login.log", true)}>로그</button></div>{/if}
     {#if !tp.tshPath}<div class="msg">tsh 를 찾지 못했어요 · 설정 &gt; Teleport 에서 경로를 지정해 주세요</div>{/if}
     <div class="list scroll">
@@ -89,6 +118,9 @@
   .top { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 0.5px solid var(--line2); flex: none; }
   .st { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; color: var(--fg2); }
   .st.ok { color: var(--ok); }
+  .top.joined { border-bottom: none; padding-bottom: 4px; }
+  .aws { display: flex; align-items: center; gap: 6px; padding: 0 12px 8px; border-bottom: 0.5px solid var(--line2); flex: none; font-size: 0.85em; }
+  .aws .bad { color: var(--danger); }
   .grow { flex: 1; }
   .msg { margin: 6px 12px 0; padding: 6px 8px; border-radius: 6px; background: var(--warn-soft); color: var(--warn); font-size: 0.85em; line-height: 1.45; }
   .list { flex: 1; min-height: 0; padding: 4px 8px 12px 12px; }
